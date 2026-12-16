@@ -68,6 +68,7 @@ SAGC API is a single-resource Laravel application: everything revolves around th
 
 -   Swagger UI (via `darkaonline/l5-swagger`) at `/api/documentation`, backed by the committed OpenAPI file `storage/api-docs/api-docs.yaml` (YAML format, `L5_FORMAT_TO_USE_FOR_DOCS=yaml`, regeneration on request disabled).
 -   The committed spec documents register, login, logout, refresh, and the `/me` routes; the OAuth 2.0 and avatar-proxy routes are not in the spec.
+-   A ready-to-import Postman collection (`postman_collection.json`) covers the same auth/account endpoints: set `baseUrl`, register or login, and copy the returned token into the `token` collection variable.
 
 **6. Validation**
 
@@ -145,7 +146,7 @@ HTTP request
 │   │   │   ├── Api/
 │   │   │   │   ├── AuthController.php         # register / login / logout / refresh
 │   │   │   │   ├── AvatarProxyController.php  # cached remote-avatar proxy
-│   │   │   │   ├── OAuthController.php  # Socialite redirect + callback
+│   │   │   │   ├── (OAuth controller)     # Socialite redirect + callback
 │   │   │   │   └── ProfileController.php      # me / update / password / delete
 │   │   │   └── Controller.php
 │   │   ├── Requests/                          # Login, Register, UpdateProfile, UpdatePassword
@@ -162,7 +163,7 @@ HTTP request
 ├── database/
 │   ├── factories/UserFactory.php
 │   ├── migrations/                            # users, cache, username rename, profile + oauth fields
-│   └── seeders/DatabaseSeeder.php             # see the seeder warning in Getting Started
+│   └── seeders/DatabaseSeeder.php             # one test user (test@example.com)
 ├── public/index.php
 ├── resources/                                 # welcome page assets (css/js/views) + l5-swagger view
 ├── routes/
@@ -170,7 +171,8 @@ HTTP request
 │   ├── console.php
 │   └── web.php                                # GET / → welcome view
 ├── storage/api-docs/api-docs.yaml             # committed OpenAPI specification
-├── tests/                                     # Pest: Feature + Unit example tests only
+├── tests/                                     # Pest: 8-step auth scenario + example tests
+├── postman_collection.json                    # Postman collection for the auth/account endpoints
 ├── .env.example
 ├── composer.json / composer.lock
 ├── package.json / package-lock.json
@@ -264,7 +266,13 @@ Then create the tables:
 php artisan migrate
 ```
 
-> ⚠️ **Seeder warning:** `database/seeders/DatabaseSeeder.php` exists, but it currently passes a `name` attribute while the column was renamed to `username` (and `name` is not mass-assignable), so `php artisan db:seed` is expected to fail until that seeder is fixed. Seeding is **not** required — register a user through the API instead (see [Verification](#verification)).
+Optionally seed one test user (`test@example.com`, factory password `password`):
+
+```bash
+php artisan db:seed
+```
+
+Seeding is not required — you can also register through the API (see [Verification](#verification)).
 
 ### 6. Link storage (standard step, optional here)
 
@@ -453,7 +461,7 @@ composer test
 # equivalent to: php artisan config:clear && php artisan test
 ```
 
-Current coverage is only the two skeleton example tests — `tests/Feature/ExampleTest.php` (asserts `GET /` returns `200`) and `tests/Unit/ExampleTest.php` (asserts `true` is `true`). There are no tests yet for authentication, profile, OAuth 2.0, or the avatar proxy, and `RefreshDatabase` is commented out in `tests/Pest.php`.
+Coverage: `tests/Feature/AuthScenarioTest.php` runs the full 8-step scenario end to end — register (201, duplicate rejected), login (401 on bad credentials), `GET /me`, `PATCH /me`, password change (422 on wrong current password), re-login with the new password, token refresh + logout blacklist (the logged-out token then gets `401`), and account deletion — asserting the exact response messages and status codes at each step. The two skeleton example tests remain. `RefreshDatabase` is enabled in `tests/Pest.php`, and the scenario sets a testing-only JWT secret in `beforeEach`, so no `.env` secret is needed to run the suite. OAuth 2.0 and the avatar proxy are not covered by automated tests.
 
 ---
 
@@ -466,7 +474,6 @@ Current coverage is only the two skeleton example tests — `tests/Feature/Examp
 -   **`SQLSTATE[HY000] [1049] Unknown database`** — create the database first (step 5) or fix `DB_DATABASE` in `.env`.
 -   **`SQLSTATE[HY000] [2002] Connection refused` / access denied** — MySQL is not running, or `DB_HOST`/`DB_PORT`/`DB_USERNAME`/`DB_PASSWORD` in `.env` do not match your server.
 -   **"Base table or view not found" for `sessions` or `cache`** — migrations have not run against this database; run `php artisan migrate` (the database session/cache drivers depend on those tables).
--   **`php artisan db:seed` fails** — known issue: the seeder still uses the old `name` attribute instead of `username`. Skip seeding and register via the API, or fix `DatabaseSeeder` first.
 -   **OAuth sign-in fails or lands on an error** — check that the provider client ID/secret env vars are set, that the authorized redirect URI in the OAuth provider's developer console exactly matches `the provider redirect URI env var` (the backend OAuth callback URL (exact value in `.env.example`)), and that sagc_vue is listening on `http://localhost:8080/` to receive the final redirect. Details are logged via `Log::error('OAuth sign-in failed: ...')` in `storage/logs/`.
 -   **Frontend cannot reach the API** — confirm the backend was started first and answers at `http://localhost:8000/up`, that the frontend targets base URL `http://localhost:8000/api`, and that it sends the token as an `Authorization: Bearer` header (there is no cookie/CSRF flow). This repo ships no `config/cors.php`, so there is no project CORS allow-list to adjust; if a browser still blocks cross-origin calls in your environment, that is framework-default behavior to override explicitly rather than a setting present in this code.
 -   **Swagger UI is empty or outdated** — the UI serves the committed `storage/api-docs/api-docs.yaml` (`L5_SWAGGER_GENERATE_ALWAYS=false`). There are no OpenAPI annotations in `app/`, so running `php artisan l5-swagger:generate` would regenerate the spec from annotations that do not exist and can overwrite the hand-maintained YAML — back it up before regenerating, or edit the YAML directly.

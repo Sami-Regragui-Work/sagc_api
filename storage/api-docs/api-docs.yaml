@@ -140,7 +140,7 @@ components:
         oauth_provider:
           type: string
           nullable: true
-          example: google
+          example: oauth
     ValidationError:
       type: object
       properties:
