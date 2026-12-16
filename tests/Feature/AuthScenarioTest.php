@@ -5,6 +5,13 @@ beforeEach(function () {
 });
 
 test('8-step auth and account scenario', function () {
+    // Protected route without a token -> 401. Checked first: simulated
+    // requests share one app instance, and the JWT guard keeps the token
+    // issued by register/login, so a later tokenless call would still
+    // look authenticated in tests (real HTTP requests do not share state).
+    $this->getJson('/api/me')->assertUnauthorized()
+        ->assertJsonPath('message', 'Unauthorized');
+
     // 1. Register -> 201 + token
     $register = $this->postJson('/api/register', [
         'username' => 'johndoe',
@@ -40,10 +47,6 @@ test('8-step auth and account scenario', function () {
         ->assertJsonPath('type', 'bearer');
     $token = $login->json('token');
     $auth = ['Authorization' => "Bearer {$token}"];
-
-    // Protected route without a token -> 401
-    $this->getJson('/api/me')->assertUnauthorized()
-        ->assertJsonPath('message', 'Unauthorized');
 
     // 3. Fetch profile
     $this->getJson('/api/me', $auth)->assertOk()
@@ -90,6 +93,13 @@ test('8-step auth and account scenario', function () {
         ->assertJsonPath('type', 'bearer');
     $token = $refreshed->json('token');
     $auth = ['Authorization' => "Bearer {$token}"];
+
+    // Simulate a fresh HTTP request: simulated requests share one app
+    // instance, and the JWT guard still holds the pre-refresh token, so
+    // without this logout would blacklist that token instead of the
+    // refreshed one sent in the Authorization header.
+    app('tymon.jwt')->unsetToken();
+    auth()->forgetGuards();
 
     $this->postJson('/api/logout', [], $auth)->assertOk()
         ->assertJsonPath('message', 'Logout successfull');
